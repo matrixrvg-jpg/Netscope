@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Netscope — Live Network Monitor</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Control Bar -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand">
+          <div class="brand-mark">N</div>
+          <span>Netscope</span>
+        </div>
+        <span id="capture-badge" class="badge stopped">
+          <span class="badge-dot"></span>
+          <span id="capture-badge-text">Stopped</span>
+        </span>
+        <span id="ws-badge" class="badge ws-offline">
+          <span class="badge-dot"></span>
+          <span id="ws-badge-text">Connecting</span>
+        </span>
+      </div>
+
+      <div class="controls">
+        <div class="field">
+          <label for="iface-select">Iface</label>
+          <select id="iface-select">
+            <option value="">Default</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="bpf-input">BPF</label>
+          <input id="bpf-input" class="input-filter" type="text" value="" placeholder="Optional BPF filter" />
+        </div>
+
+        <button id="btn-start" class="btn-primary" type="button">Start</button>
+        <button id="btn-stop" class="btn-danger" type="button">Stop</button>
+        <button id="btn-pause" type="button">Pause UI</button>
+        <button id="btn-reset" type="button">Reset</button>
+      </div>
+    </header>
+
+    <!-- Error Banner -->
+    <section id="error-banner" class="banner hidden" role="alert">
+      <div>
+        <div class="banner-title">Capture Error</div>
+        <div id="error-msg" class="banner-msg"></div>
+        <div id="error-hint" class="banner-hint hidden">
+          Live packet capture needs raw socket access. Start the server with:
+          <code>sudo /home/rudre/Netscope/venv/bin/uvicorn netscope.api:app --host 127.0.0.1 --port 8000</code>
+        </div>
+      </div>
+    </section>
+
+    <!-- Summary KPI Cards -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Packets / Sec</div>
+        <div id="kpi-pps" class="kpi-value">0.00</div>
+        <div id="kpi-bps" class="kpi-sub">0 B/s live</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Total Packets</div>
+        <div id="kpi-packets" class="kpi-value">0</div>
+        <div id="kpi-buffer" class="kpi-sub">Buffer 0 / 500</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Total Traffic</div>
+        <div id="kpi-bytes" class="kpi-value">0 B</div>
+        <div id="kpi-domains-count" class="kpi-sub">0 DNS domains</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Uptime</div>
+        <div id="kpi-uptime" class="kpi-value">0s</div>
+        <div id="kpi-iface-active" class="kpi-sub">Interface: default</div>
+      </div>
+    </section>
+
+    <!-- Live Throughput Chart -->
+    <section class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Live Throughput (Last 60s)</span>
+        <span id="chart-peak" class="panel-meta">Peak: 0 B/s</span>
+      </div>
+      <div class="panel-body">
+        <div class="chart-wrap">
+          <canvas id="throughput-canvas"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Middle Breakdown Panels -->
+    <section class="analytics-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Protocols &amp; Services</span>
+          <span class="panel-meta">Click filter below</span>
+        </div>
+        <div class="panel-body">
+          <div class="sub-heading">Protocols</div>
+          <div id="protocol-list" class="bar-list">
+            <div class="empty-state">No packets captured yet</div>
+          </div>
+          <div class="sub-heading">Services</div>
+          <div id="service-list" class="bar-list">
+            <div class="empty-state">No services detected yet</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Top Talkers</span>
+          <span class="panel-meta">Click IP to filter</span>
+        </div>
+        <div class="panel-body">
+          <div id="talkers-list" class="bar-list">
+            <div class="empty-state">No talkers recorded yet</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Top DNS Queries</span>
+          <span class="panel-meta">Most queried</span>
+        </div>
+        <div class="panel-body">
+          <div id="domains-list" class="bar-list">
+            <div class="empty-state">No DNS queries recorded yet</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Packet Inspector (shown when a row is clicked) -->
+    <section id="inspector" class="inspector hidden">
+      <div class="inspector-head">
+        <span class="panel-title">Selected Packet</span>
+        <button id="btn-close-inspector" type="button">Close</button>
+      </div>
+      <div id="inspector-grid" class="inspector-grid"></div>
+      <div class="inspector-actions">
+        <button id="btn-filter-src" type="button">Filter by Source IP</button>
+        <button id="btn-filter-dst" type="button">Filter by Dest IP</button>
+      </div>
+    </section>
+
+    <!-- Live Packet Stream -->
+    <section class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Recent Packets</span>
+        <div class="table-tools">
+          <div class="field">
+            <label for="filter-proto">Proto</label>
+            <select id="filter-proto">
+              <option value="">All</option>
+              <option value="TCP">TCP</option>
+              <option value="UDP">UDP</option>
+              <option value="ICMP">ICMP</option>
+              <option value="ICMPv6">ICMPv6</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-ip">Search</label>
+            <input id="filter-ip" class="input-filter" type="text" placeholder="IP, service, domain" />
+          </div>
+          <button id="btn-clear-filters" type="button">Clear Filters</button>
+          <span id="packet-count-meta" class="panel-meta">0 shown</span>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Source</th>
+              <th>Destination</th>
+              <th>Proto</th>
+              <th>Service</th>
+              <th>Size</th>
+              <th>DNS Query</th>
+            </tr>
+          </thead>
+          <tbody id="packet-tbody">
+            <tr>
+              <td colspan="7" class="empty-state">Waiting for packets...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
