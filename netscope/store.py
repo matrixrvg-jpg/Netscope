@@ -17,6 +17,7 @@ class TrafficStore:
         self._max_recent = max_recent
         self._recent: deque[PacketRecord] = deque(maxlen=max_recent)
         self._recent_dns: deque[PacketRecord] = deque(maxlen=max_recent)
+        self._recent_tls: deque[PacketRecord] = deque(maxlen=max_recent)
         self._protocol_counts: Counter[str] = Counter()
         self._service_counts: Counter[str] = Counter()
         self._talker_packets: Counter[str] = Counter()
@@ -43,10 +44,16 @@ class TrafficStore:
                 self._talker_packets[ip] += 1
                 self._talker_bytes[ip] += packet.length
 
+            seen_domains: set[str] = set()
             if packet.dns_query:
                 self._recent_dns.append(packet)
-                self._domain_counts[packet.dns_query] += 1
-                self._domain_last_seen[packet.dns_query] = packet.timestamp
+                seen_domains.add(packet.dns_query)
+            if packet.tls_sni:
+                self._recent_tls.append(packet)
+                seen_domains.add(packet.tls_sni)
+            for domain in seen_domains:
+                self._domain_counts[domain] += 1
+                self._domain_last_seen[domain] = packet.timestamp
 
     def get_recent_packets(
         self,
@@ -69,6 +76,12 @@ class TrafficStore:
         """Return the newest DNS query packets (newest first)."""
         with self._lock:
             items = list(reversed(self._recent_dns))
+        return items[:limit]
+
+    def get_recent_tls(self, limit: int = 50) -> list[PacketRecord]:
+        """Return the newest TLS ClientHello packets with SNI (newest first)."""
+        with self._lock:
+            items = list(reversed(self._recent_tls))
         return items[:limit]
 
     def get_stats(self, top_n: int = 10) -> TrafficStats:
@@ -112,6 +125,7 @@ class TrafficStore:
         with self._lock:
             self._recent.clear()
             self._recent_dns.clear()
+            self._recent_tls.clear()
             self._protocol_counts.clear()
             self._service_counts.clear()
             self._talker_packets.clear()

@@ -17,6 +17,7 @@ class PacketRecord(BaseModel):
     dst_port: int | None = None
     length: int = Field(ge=0)
     dns_query: str | None = None
+    tls_sni: str | None = None
 
 
 class TalkerStat(BaseModel):
@@ -28,7 +29,7 @@ class TalkerStat(BaseModel):
 
 
 class DomainStat(BaseModel):
-    """Lookup count and recency for a queried domain name."""
+    """Lookup count and recency for a domain seen in DNS queries or TLS SNI."""
 
     domain: str
     query_count: int = Field(ge=0)

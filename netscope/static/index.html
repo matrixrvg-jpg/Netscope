@@ -7,189 +7,231 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Control Bar -->
-    <header class="topbar">
-      <div class="brand-group">
+  <div class="app">
+    <!-- Top Navigation & Controls -->
+    <header class="header">
+      <div class="brand-area">
         <div class="brand">
-          <div class="brand-mark">N</div>
-          <span>Netscope</span>
+          <div class="brand-logo">N</div>
+          <div class="brand-text">
+            <span class="brand-name">Netscope</span>
+            <span class="brand-tagline">Live Internet &amp; Network Monitor</span>
+          </div>
         </div>
-        <span id="capture-badge" class="badge stopped">
-          <span class="badge-dot"></span>
-          <span id="capture-badge-text">Stopped</span>
-        </span>
-        <span id="ws-badge" class="badge ws-offline">
-          <span class="badge-dot"></span>
-          <span id="ws-badge-text">Connecting</span>
-        </span>
+
+        <div class="status-pills">
+          <span id="capture-badge" class="status-pill">
+            <span class="status-dot"></span>
+            <span id="capture-badge-text">Paused</span>
+          </span>
+          <span id="ws-badge" class="status-pill ws-warn">
+            <span class="status-dot"></span>
+            <span id="ws-badge-text">Connecting</span>
+          </span>
+        </div>
       </div>
 
-      <div class="controls">
-        <div class="field">
-          <label for="iface-select">Iface</label>
+      <div class="toolbar">
+        <div class="select-pill">
+          <label for="iface-select">Connection</label>
           <select id="iface-select">
-            <option value="">Default</option>
+            <option value="">Auto (Default)</option>
           </select>
         </div>
 
-        <div class="field">
-          <label for="bpf-input">BPF</label>
-          <input id="bpf-input" class="input-filter" type="text" value="" placeholder="Optional BPF filter" />
+        <div class="segmented" role="group" aria-label="Display mode">
+          <button id="mode-simple" class="active" type="button">Simple</button>
+          <button id="mode-tech" type="button">Technical</button>
         </div>
 
-        <button id="btn-start" class="btn-primary" type="button">Start</button>
-        <button id="btn-stop" class="btn-danger" type="button">Stop</button>
-        <button id="btn-pause" type="button">Pause UI</button>
-        <button id="btn-reset" type="button">Reset</button>
+        <button id="btn-start" class="btn btn-primary" type="button">Start Watching</button>
+        <button id="btn-stop" class="btn btn-danger" type="button">Stop</button>
+        <button id="btn-pause" class="btn" type="button">Freeze Screen</button>
+        <button id="btn-reset" class="btn" type="button">Clear</button>
       </div>
     </header>
 
-    <!-- Error Banner -->
-    <section id="error-banner" class="banner hidden" role="alert">
+    <!-- Advanced BPF Bar (shown in Technical mode) -->
+    <section id="advanced-bar" class="advanced-bar hidden">
+      <span class="card-subtitle">Kernel BPF Filter (optional):</span>
+      <input id="bpf-input" type="text" value="" placeholder="e.g. tcp port 443" />
+      <span class="card-subtitle">Leave empty to capture all IPv4/IPv6 traffic without libpcap.</span>
+    </section>
+
+    <!-- Friendly Permission / Error Notice -->
+    <section id="error-banner" class="notice-card hidden" role="alert">
       <div>
-        <div class="banner-title">Capture Error</div>
-        <div id="error-msg" class="banner-msg"></div>
-        <div id="error-hint" class="banner-hint hidden">
-          Live packet capture needs raw socket access. Start the server with:
-          <code>sudo /home/rudre/Netscope/venv/bin/uvicorn netscope.api:app --host 127.0.0.1 --port 8000</code>
+        <div id="error-title" class="notice-title">Needs Permission to Watch Your Network</div>
+        <div id="error-msg" class="notice-desc"></div>
+        <div id="error-hint" class="notice-code hidden">
+          <span id="sudo-cmd">sudo /home/rudre/Netscope/venv/bin/uvicorn netscope.api:app --app-dir /home/rudre/Netscope --host 127.0.0.1 --port 8000</span>
+          <button id="btn-copy-cmd" class="btn btn-sm" type="button">Copy Command</button>
         </div>
       </div>
     </section>
 
-    <!-- Summary KPI Cards -->
+    <!-- Plain-English Live Summary -->
+    <section class="summary-strip">
+      <div id="summary-text" class="summary-main">Waiting for network activity...</div>
+      <div id="summary-meta" class="summary-hint">Updates every second</div>
+    </section>
+
+    <!-- 4 Clear Summary Cards -->
     <section class="kpi-grid">
       <div class="kpi-card">
-        <div class="kpi-label">Packets / Sec</div>
-        <div id="kpi-pps" class="kpi-value">0.00</div>
-        <div id="kpi-bps" class="kpi-sub">0 B/s live</div>
+        <div class="kpi-top">
+          <span class="kpi-label">Live Speed</span>
+        </div>
+        <div id="kpi-speed" class="kpi-value">0 B/s</div>
+        <div id="kpi-pps" class="kpi-sub">0 packets/sec average</div>
       </div>
+
       <div class="kpi-card">
-        <div class="kpi-label">Total Packets</div>
-        <div id="kpi-packets" class="kpi-value">0</div>
-        <div id="kpi-buffer" class="kpi-sub">Buffer 0 / 500</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Total Traffic</div>
+        <div class="kpi-top">
+          <span class="kpi-label">Data Used</span>
+        </div>
         <div id="kpi-bytes" class="kpi-value">0 B</div>
-        <div id="kpi-domains-count" class="kpi-sub">0 DNS domains</div>
+        <div id="kpi-packets" class="kpi-sub">0 messages seen</div>
       </div>
+
       <div class="kpi-card">
-        <div class="kpi-label">Uptime</div>
+        <div class="kpi-top">
+          <span class="kpi-label">Websites Looked Up</span>
+        </div>
+        <div id="kpi-domains-count" class="kpi-value">0</div>
+        <div id="kpi-buffer" class="kpi-sub">Holding latest 0 of 500</div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Watching For</span>
+        </div>
         <div id="kpi-uptime" class="kpi-value">0s</div>
-        <div id="kpi-iface-active" class="kpi-sub">Interface: default</div>
+        <div id="kpi-iface-active" class="kpi-sub">Connection: Auto</div>
       </div>
     </section>
 
-    <!-- Live Throughput Chart -->
-    <section class="panel">
-      <div class="panel-header">
-        <span class="panel-title">Live Throughput (Last 60s)</span>
-        <span id="chart-peak" class="panel-meta">Peak: 0 B/s</span>
+    <!-- Smooth Live Speed Chart -->
+    <section class="card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="card-title">Network Activity (Last 60 Seconds)</span>
+          <span class="card-subtitle">How fast data is moving right now</span>
+        </div>
+        <span id="chart-peak" class="card-meta">Peak: 0 B/s</span>
       </div>
-      <div class="panel-body">
+      <div class="card-body">
         <div class="chart-wrap">
           <canvas id="throughput-canvas"></canvas>
         </div>
       </div>
     </section>
 
-    <!-- Middle Breakdown Panels -->
-    <section class="analytics-grid">
-      <div class="panel">
-        <div class="panel-header">
-          <span class="panel-title">Protocols &amp; Services</span>
-          <span class="panel-meta">Click filter below</span>
-        </div>
-        <div class="panel-body">
-          <div class="sub-heading">Protocols</div>
-          <div id="protocol-list" class="bar-list">
-            <div class="empty-state">No packets captured yet</div>
+    <!-- 3 Plain-English Breakdown Cards -->
+    <section class="insights-grid">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="card-title">What's Using Your Network</span>
+            <span class="card-subtitle">Click any item to filter the log below</span>
           </div>
-          <div class="sub-heading">Services</div>
-          <div id="service-list" class="bar-list">
-            <div class="empty-state">No services detected yet</div>
+        </div>
+        <div class="card-body">
+          <div id="service-list" class="list-stack">
+            <div class="empty-box">No activity detected yet</div>
           </div>
         </div>
       </div>
 
-      <div class="panel">
-        <div class="panel-header">
-          <span class="panel-title">Top Talkers</span>
-          <span class="panel-meta">Click IP to filter</span>
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="card-title">Websites &amp; Services Visited</span>
+            <span class="card-subtitle">Domains from DNS lookups &amp; HTTPS handshakes</span>
+          </div>
         </div>
-        <div class="panel-body">
-          <div id="talkers-list" class="bar-list">
-            <div class="empty-state">No talkers recorded yet</div>
+        <div class="card-body">
+          <div id="domains-list" class="list-stack">
+            <div class="empty-box">No websites looked up yet</div>
           </div>
         </div>
       </div>
 
-      <div class="panel">
-        <div class="panel-header">
-          <span class="panel-title">Top DNS Queries</span>
-          <span class="panel-meta">Most queried</span>
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="card-title">Most Active Addresses</span>
+            <span class="card-subtitle">Devices &amp; servers sending the most data</span>
+          </div>
         </div>
-        <div class="panel-body">
-          <div id="domains-list" class="bar-list">
-            <div class="empty-state">No DNS queries recorded yet</div>
+        <div class="card-body">
+          <div id="talkers-list" class="list-stack">
+            <div class="empty-box">No active devices yet</div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Packet Inspector (shown when a row is clicked) -->
-    <section id="inspector" class="inspector hidden">
-      <div class="inspector-head">
-        <span class="panel-title">Selected Packet</span>
-        <button id="btn-close-inspector" type="button">Close</button>
+    <!-- Friendly Row Detail Inspector -->
+    <section id="inspector" class="detail-card hidden">
+      <div class="detail-head">
+        <div>
+          <div class="card-title">Activity Details</div>
+          <div class="card-subtitle">Plain-English explanation of this connection</div>
+        </div>
+        <button id="btn-close-inspector" class="btn btn-sm" type="button">Close</button>
       </div>
-      <div id="inspector-grid" class="inspector-grid"></div>
-      <div class="inspector-actions">
-        <button id="btn-filter-src" type="button">Filter by Source IP</button>
-        <button id="btn-filter-dst" type="button">Filter by Dest IP</button>
+      <div id="inspector-story" class="detail-story"></div>
+      <div id="inspector-grid" class="detail-grid"></div>
+      <div class="detail-actions">
+        <button id="btn-filter-src" class="btn btn-sm" type="button">Show only from this sender</button>
+        <button id="btn-filter-dst" class="btn btn-sm" type="button">Show only to this destination</button>
       </div>
     </section>
 
-    <!-- Live Packet Stream -->
-    <section class="panel">
-      <div class="panel-header">
-        <span class="panel-title">Recent Packets</span>
-        <div class="table-tools">
-          <div class="field">
-            <label for="filter-proto">Proto</label>
+    <!-- Live Activity Log -->
+    <section class="card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <span class="card-title">Live Activity Log</span>
+          <span class="card-subtitle">Click any row to see what it means in plain English</span>
+        </div>
+
+        <div class="table-controls">
+          <div class="select-pill">
+            <label for="filter-proto">Type</label>
             <select id="filter-proto">
-              <option value="">All</option>
-              <option value="TCP">TCP</option>
-              <option value="UDP">UDP</option>
-              <option value="ICMP">ICMP</option>
-              <option value="ICMPv6">ICMPv6</option>
+              <option value="">All Traffic</option>
+              <option value="TCP">Web &amp; Apps (TCP)</option>
+              <option value="UDP">Fast / Lookups (UDP)</option>
+              <option value="ICMP">Network Ping (ICMP)</option>
+              <option value="ICMPv6">Network Ping v6 (ICMPv6)</option>
             </select>
           </div>
-          <div class="field">
-            <label for="filter-ip">Search</label>
-            <input id="filter-ip" class="input-filter" type="text" placeholder="IP, service, domain" />
+          <div class="select-pill">
+            <input id="filter-ip" class="search-input" type="text" placeholder="Search website, app, or IP..." />
           </div>
-          <button id="btn-clear-filters" type="button">Clear Filters</button>
-          <span id="packet-count-meta" class="panel-meta">0 shown</span>
+          <button id="btn-clear-filters" class="btn btn-sm" type="button">Reset Filter</button>
+          <span id="packet-count-meta" class="card-meta">0 shown</span>
         </div>
       </div>
+
       <div class="table-scroll">
         <table>
           <thead>
             <tr>
               <th>Time</th>
-              <th>Source</th>
-              <th>Destination</th>
-              <th>Proto</th>
-              <th>Service</th>
+              <th>From</th>
+              <th>To</th>
+              <th>Activity</th>
+              <th class="col-tech hidden">Protocol</th>
               <th>Size</th>
-              <th>DNS Query</th>
+              <th>Website</th>
             </tr>
           </thead>
           <tbody id="packet-tbody">
             <tr>
-              <td colspan="7" class="empty-state">Waiting for packets...</td>
+              <td colspan="7" class="empty-box">Waiting for network activity...</td>
             </tr>
           </tbody>
         </table>

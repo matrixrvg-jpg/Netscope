@@ -6,9 +6,50 @@ from scapy.layers.dns import DNS, DNSQR
 from scapy.layers.inet import ICMP, IP, TCP, UDP
 from scapy.layers.inet6 import IPv6
 from scapy.layers.l2 import ARP, Ether
+from scapy.packet import Raw
 
-from netscope.dissector import dissect_packet
+from netscope.dissector import dissect_packet, extract_tls_sni
 from netscope.store import TrafficStore
+
+
+def _build_tls_client_hello(
+    hostname: str | bytes,
+    *,
+    record_version: bytes = b"\x03\x01",
+    client_version: bytes = b"\x03\x03",
+    session_id: bytes = b"\xaa" * 32,
+    extra_prefix_ext: bytes = b"",
+    declared_extra_len: int = 0,
+    trailing_truncated_ext: bytes = b"",
+    handshake_type: int = 0x01,
+    name_type: int = 0x00,
+) -> bytes:
+    """Build a synthetic TLS ClientHello (or other handshake) record for testing."""
+    host_bytes = hostname.encode("ascii") if isinstance(hostname, str) else hostname
+    sni_entry = bytes([name_type]) + len(host_bytes).to_bytes(2, "big") + host_bytes
+    sni_list = len(sni_entry).to_bytes(2, "big") + sni_entry
+    sni_ext = b"\x00\x00" + len(sni_list).to_bytes(2, "big") + sni_list
+
+    extensions = extra_prefix_ext + sni_ext + trailing_truncated_ext
+    extensions_block = (
+        (len(extensions) + declared_extra_len).to_bytes(2, "big") + extensions
+    )
+
+    cipher_suites = b"\x13\x01\x13\x02\xc0\x2f"
+    body = (
+        client_version
+        + b"\x01" * 32  # random
+        + bytes([len(session_id)])
+        + session_id
+        + len(cipher_suites).to_bytes(2, "big")
+        + cipher_suites
+        + b"\x01\x00"  # compression methods: null
+        + extensions_block
+    )
+    hs_len = len(body) + declared_extra_len
+    handshake = bytes([handshake_type]) + hs_len.to_bytes(3, "big") + body
+    rec_len = len(handshake) + declared_extra_len
+    return b"\x16" + record_version + rec_len.to_bytes(2, "big") + handshake
 
 
 class TestDissector(unittest.TestCase):
@@ -79,6 +120,66 @@ class TestDissector(unittest.TestCase):
         pkt = Ether() / ARP()
         self.assertIsNone(dissect_packet(pkt))
 
+    def test_tls_client_hello_sni_https(self) -> None:
+        payload = _build_tls_client_hello(
+            "GitHub.COM.",
+            # Preceding GREASE/dummy extension to ensure extension walking works.
+            extra_prefix_ext=b"\x00\x0b\x00\x02\x01\x00",
+        )
+        pkt = IP(src="172.20.0.2", dst="140.82.121.4") / TCP(sport=54321, dport=443) / Raw(payload)
+        record = dissect_packet(pkt)
+        self.assertIsNotNone(record)
+        assert record is not None
+        self.assertEqual(record.service, "HTTPS")
+        self.assertEqual(record.tls_sni, "github.com")
+        self.assertIsNone(record.dns_query)
+
+    def test_tls_client_hello_on_custom_port_sets_tls_service(self) -> None:
+        payload = _build_tls_client_hello("api.internal.example")
+        pkt = IP(src="10.0.0.5", dst="10.0.0.10") / TCP(sport=45000, dport=9443) / Raw(payload)
+        record = dissect_packet(pkt)
+        self.assertIsNotNone(record)
+        assert record is not None
+        self.assertEqual(record.service, "TLS")
+        self.assertEqual(record.tls_sni, "api.internal.example")
+
+    def test_tls_sni_from_segmented_first_tcp_packet(self) -> None:
+        # Simulate a large TLS 1.3 ClientHello (e.g., ML-KEM key share) split across segments.
+        truncated_key_share = b"\x00\x33\x04\x00" + b"\x55" * 100
+        payload = _build_tls_client_hello(
+            "example.org",
+            declared_extra_len=900,
+            trailing_truncated_ext=truncated_key_share,
+        )
+        self.assertEqual(extract_tls_sni(payload), "example.org")
+
+    def test_tls_sni_rejects_non_client_hello_and_malformed_inputs(self) -> None:
+        # ServerHello (handshake_type=0x02) must return None.
+        server_hello = _build_tls_client_hello("example.com", handshake_type=0x02)
+        self.assertIsNone(extract_tls_sni(server_hello))
+
+        # Bare IPv4 literal in SNI is forbidden by RFC 6066.
+        ip_literal = _build_tls_client_hello("140.82.121.4")
+        self.assertIsNone(extract_tls_sni(ip_literal))
+
+        # Invalid/non-ASCII hostname bytes must return None without crashing.
+        bad_bytes = _build_tls_client_hello(b"\xff\xfeexample.com")
+        self.assertIsNone(extract_tls_sni(bad_bytes))
+
+        # Unknown name_type (not host_name 0x00) must return None.
+        wrong_name_type = _build_tls_client_hello("example.com", name_type=0x01)
+        self.assertIsNone(extract_tls_sni(wrong_name_type))
+
+        # Truncated records, random bytes, and odd cipher_suites length must return None.
+        self.assertIsNone(extract_tls_sni(b""))
+        self.assertIsNone(extract_tls_sni(b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"))
+        self.assertIsNone(extract_tls_sni(b"\x16\x03\x01\x00\x05\x01\x00"))
+        valid = bytearray(_build_tls_client_hello("example.com"))
+        # Corrupt cipher_suites_len (offset: 5 rec + 4 hs + 2 ver + 32 rand + 1 sid_len + 32 sid = 76)
+        valid[76] = 0x00
+        valid[77] = 0x03  # odd length
+        self.assertIsNone(extract_tls_sni(bytes(valid)))
+
 
 class TestTrafficStore(unittest.TestCase):
     def test_circular_buffer_eviction_and_totals(self) -> None:
@@ -115,6 +216,31 @@ class TestTrafficStore(unittest.TestCase):
         stats = store.get_stats()
         self.assertEqual(len(stats.top_talkers), 1)
         self.assertEqual(stats.top_talkers[0].packet_count, 1)
+
+    def test_tls_sni_recorded_in_recent_tls_and_top_domains(self) -> None:
+        store = TrafficStore(max_recent=10)
+        tls_pkt = dissect_packet(
+            IP(src="10.0.0.2", dst="140.82.121.4")
+            / TCP(sport=50001, dport=443)
+            / Raw(_build_tls_client_hello("github.com"))
+        )
+        assert tls_pkt is not None
+        store.record(tls_pkt)
+
+        # Synthetic record carrying both matching DNS and TLS domain should count once.
+        both_pkt = tls_pkt.model_copy(update={"dns_query": "github.com"})
+        store.record(both_pkt)
+
+        recent_tls = store.get_recent_tls(limit=10)
+        self.assertEqual(len(recent_tls), 2)
+        self.assertEqual(recent_tls[0].tls_sni, "github.com")
+
+        stats = store.get_stats()
+        self.assertEqual(stats.top_domains[0].domain, "github.com")
+        self.assertEqual(stats.top_domains[0].query_count, 2)
+
+        store.reset()
+        self.assertEqual(store.get_recent_tls(limit=10), [])
 
 
 if __name__ == "__main__":

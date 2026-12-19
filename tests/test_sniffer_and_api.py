@@ -10,6 +10,7 @@ from scapy.error import Scapy_Exception
 from scapy.layers.dns import DNS, DNSQR
 from scapy.layers.inet import IP, TCP, UDP
 from scapy.layers.l2 import ARP, Ether
+from scapy.packet import Raw
 
 from netscope.api import create_app
 from netscope.dissector import dissect_packet
@@ -238,8 +239,26 @@ class TestPacketSniffer(unittest.TestCase):
 
 class TestAPI(unittest.TestCase):
     def _seed_packets(self, store: TrafficStore) -> None:
+        sni_host = b"docs.example.org"
+        sni_entry = b"\x00" + len(sni_host).to_bytes(2, "big") + sni_host
+        sni_list = len(sni_entry).to_bytes(2, "big") + sni_entry
+        sni_ext = b"\x00\x00" + len(sni_list).to_bytes(2, "big") + sni_list
+        hello_body = (
+            b"\x03\x03"
+            + b"\x00" * 32
+            + b"\x00"
+            + b"\x00\x02\x13\x01"
+            + b"\x01\x00"
+            + len(sni_ext).to_bytes(2, "big")
+            + sni_ext
+        )
+        handshake = b"\x01" + len(hello_body).to_bytes(3, "big") + hello_body
+        tls_payload = b"\x16\x03\x01" + len(handshake).to_bytes(2, "big") + handshake
+
         tcp_pkt = dissect_packet(
-            IP(src="192.168.1.10", dst="93.184.216.34") / TCP(sport=50000, dport=443)
+            IP(src="192.168.1.10", dst="93.184.216.34")
+            / TCP(sport=50000, dport=443)
+            / Raw(tls_payload)
         )
         dns_pkt = dissect_packet(
             IP(src="192.168.1.10", dst="8.8.8.8")
@@ -281,6 +300,14 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(len(dns_only), 1)
         self.assertEqual(dns_only[0]["dns_query"], "example.com")
 
+        status_code, tls_only = asyncio.run(_asgi_http_request(app, "GET", "/tls"))
+        self.assertEqual(status_code, 200)
+        self.assertEqual(len(tls_only), 1)
+        self.assertEqual(tls_only[0]["tls_sni"], "docs.example.org")
+
+        domain_names = {d["domain"] for d in stats["top_domains"]}
+        self.assertEqual(domain_names, {"example.com", "docs.example.org"})
+
         status_code, started = asyncio.run(
             _asgi_http_request(
                 app,
@@ -305,6 +332,10 @@ class TestAPI(unittest.TestCase):
         status_code, stats_after = asyncio.run(_asgi_http_request(app, "GET", "/stats"))
         self.assertEqual(status_code, 200)
         self.assertEqual(stats_after["total_packets"], 0)
+
+        status_code, tls_after = asyncio.run(_asgi_http_request(app, "GET", "/tls"))
+        self.assertEqual(status_code, 200)
+        self.assertEqual(tls_after, [])
 
     def test_websocket_live_snapshot(self) -> None:
         app = create_app(auto_start=False, sniffer_cls=_FakePacketSniffer)

@@ -7,7 +7,7 @@ Netscope captures live IPv4/IPv6 packets on your network interfaces, extracts hu
 ## Features
 
 - **Background Packet Capture:** Non-blocking Scapy `AsyncSniffer` with automatic fallback when `libpcap` is unavailable for the default IP filter.
-- **Protocol & Service Dissection:** Classifies `TCP`, `UDP`, `ICMP`, `ICMPv6`, infers common services (`HTTP`, `HTTPS`, `DNS`, `SSH`, `PostgreSQL`, `MySQL`, `Redis`, etc.), and extracts queried domain names from DNS requests (`qr == 0`).
+- **Protocol & Service Dissection:** Classifies `TCP`, `UDP`, `ICMP`, `ICMPv6`, infers common services (`HTTP`, `HTTPS`, `DNS`, `SSH`, `PostgreSQL`, `MySQL`, `Redis`, etc.), extracts queried domain names from DNS requests (`qr == 0`), and parses plaintext **TLS SNI** hostnames from HTTPS `ClientHello` handshakes (including segmented first TCP frames).
 - **Bounded Thread-Safe Store:** Fixed-capacity ring buffers (`deque`) keep memory bounded while lifetime counters track packets/sec, total bytes, top talkers, and top queried domains.
 - **FastAPI + WebSocket Backend:** REST endpoints for stats, packet queries, interface discovery (`psutil`), and capture controls, plus a `WS /ws` live feed.
 - **Zero-Build Live Dashboard:** Responsive HTML/CSS/JS UI featuring a real-time 60-second throughput canvas chart, interactive top-talker/domain filters, UI pause toggle, and packet inspector.
@@ -83,6 +83,7 @@ Then open **http://127.0.0.1:8000** for the live dashboard, or **http://127.0.0.
 | `GET /stats` | Aggregated traffic statistics (`top_n` query parameter) |
 | `GET /packets` | Recent captured packets (`limit`, `protocol`, `ip` filters) |
 | `GET /dns` | Recent DNS queries (`limit` query parameter) |
+| `GET /tls` | Recent TLS `ClientHello` packets with extracted SNI (`limit` query parameter) |
 | `POST /capture/start` | Start or reconfigure capture (`iface`, `bpf_filter`) |
 | `POST /capture/stop` | Stop background packet capture |
 | `POST /reset` | Clear buffered packets and reset counters |

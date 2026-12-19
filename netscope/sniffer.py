@@ -8,7 +8,7 @@ from scapy.sendrecv import AsyncSniffer
 
 from netscope.dissector import dissect_packet
 from netscope.store import TrafficStore
-
+                                                                       
 
 class PacketSniffer:
     """Manages a non-blocking Scapy AsyncSniffer feeding a TrafficStore."""

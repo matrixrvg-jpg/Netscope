@@ -187,6 +187,12 @@ def create_app(
     ) -> list[PacketRecord]:
         return manager.store.get_recent_dns(limit=limit)
 
+    @application.get("/tls", response_model=list[PacketRecord])
+    def get_tls(
+        limit: int = Query(default=50, ge=1, le=500),
+    ) -> list[PacketRecord]:
+        return manager.store.get_recent_tls(limit=limit)
+
     @application.post("/capture/start", response_model=CaptureStatus)
     def start_capture(body: CaptureStartRequest | None = None) -> CaptureStatus:
         if body is None:
