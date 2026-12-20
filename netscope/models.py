@@ -74,7 +74,7 @@ class CaptureStartRequest(BaseModel):
 
     iface: str | None = None
     bpf_filter: str | None = "ip or ip6"
-
+o
 
 class ResetResponse(BaseModel):
     """Confirmation returned after clearing stored traffic statistics."""

@@ -46,11 +46,19 @@ def _extract_dns_query(pkt: Packet) -> str | None:
     if not raw_qname:
         return None
     if isinstance(raw_qname, bytes):
+        if len(raw_qname) > 512:
+            return None
         domain = raw_qname.decode("utf-8", errors="replace")
     else:
         domain = str(raw_qname)
+        if len(domain) > 512:
+            return None
     domain = domain.strip().rstrip(".").lower()
-    return domain or None
+    if not domain or len(domain) > 253 or ".." in domain:
+        return None
+    if any(not label or len(label) > 63 for label in domain.split(".")):
+        return None
+    return domain
 
 
 def _is_valid_hostname(value: str) -> bool:
